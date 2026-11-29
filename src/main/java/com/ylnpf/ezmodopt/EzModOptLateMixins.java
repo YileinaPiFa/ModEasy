@@ -21,6 +21,7 @@ public class EzModOptLateMixins implements ILateMixinLoader {
 
     @Override
     public List<String> getMixins(Set<String> loadedMods) {
+        EzModOptCorePlugin.enforceClientSide();
         List<String> mixins = new ArrayList<>();
 
         if (containsAny(loadedMods, "angelica")) {

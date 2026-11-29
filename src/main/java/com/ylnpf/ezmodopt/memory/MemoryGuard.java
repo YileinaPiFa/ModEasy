@@ -58,7 +58,7 @@ public class MemoryGuard {
             LOGGER.warn("World loaded with background bootstrap state: {}", res);
         }
         if (EzModOptConfig.enableHeapStringDedup) {
-            HeapDeduplicator.runOnceAsync();
+            HeapDeduplicator.runOnceOnClientThread();
         }
     }
 

@@ -29,7 +29,7 @@ public class EzModOptMod {
 
     public static final String MODID = "ezmodopt";
     public static final String NAME = "\u6a21\u7ec4\u8f7b\u800c\u6613\u4e3e\u554a";
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.2.1";
     public static final Logger LOGGER = LogManager.getLogger("EzModOpt");
 
     private static File gameDir;
@@ -40,8 +40,10 @@ public class EzModOptMod {
 
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
-        if (!event.getSide().isClient()) {
-            return;
+        if (event.getSide().isServer()) {
+            String msg = "[\u6a21\u7ec4\u8f7b\u800c\u6613\u4e3e\u554a / EzModOpt] \u672c\u6a21\u7ec4\u4e3a\u7eaf\u5ba2\u6237\u7aef\u6a21\u7ec4\uff0c\u7981\u6b62\u5728\u670d\u52a1\u7aef\u8fd0\u884c\uff01\u8bf7\u4ece\u670d\u52a1\u7aef mods \u76ee\u5f55\u79fb\u9664\u672c\u6a21\u7ec4\u540e\u91cd\u542f\u3002(Client-only mod cannot run on a dedicated server.)";
+            LOGGER.fatal(msg);
+            throw new IllegalStateException(msg);
         }
         BootProfiler.markModPreInit();
         File configDir = event.getModConfigurationDirectory();

@@ -4,6 +4,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -16,28 +17,24 @@ public final class HeapDeduplicator {
 
     private HeapDeduplicator() {}
 
-    public static void runOnceAsync() {
+    public static void runOnceOnClientThread() {
         if (!executed.compareAndSet(false, true)) {
             return;
         }
-        Thread t = new Thread(() -> {
-            long start = System.currentTimeMillis();
-            int saved = 0;
-            try {
-                saved += deduplicateStringTranslateMap();
-            } catch (Throwable ignored) {
-            }
-            deduplicatedStrings = saved;
-            if (saved > 0) {
-                LOGGER.info("Heap string deduplication consolidated {} duplicate strings in {} ms.", saved, (System.currentTimeMillis() - start));
-            }
-        }, "EzModOpt-HeapDedup");
-        t.setDaemon(true);
-        t.setPriority(Thread.MIN_PRIORITY);
-        t.start();
+        long start = System.currentTimeMillis();
+        int saved = 0;
+        try {
+            saved += deduplicateStringTranslateMap();
+        } catch (Throwable t) {
+            LOGGER.warn("Heap string deduplication aborted due to unexpected error", t);
+        }
+        deduplicatedStrings = saved;
+        LOGGER.info(
+            "Heap string deduplication completed on client thread: {} duplicate strings consolidated in {} ms.",
+            saved, (System.currentTimeMillis() - start)
+        );
     }
 
-    @SuppressWarnings("unchecked")
     private static int deduplicateStringTranslateMap() {
         int saved = 0;
         String[] classCandidates = new String[] {
@@ -49,18 +46,25 @@ public final class HeapDeduplicator {
             try {
                 Class<?> cls = Class.forName(clsName);
                 for (Field f : cls.getDeclaredFields()) {
-                    f.setAccessible(true);
-                    Object instance = null;
-                    if (java.lang.reflect.Modifier.isStatic(f.getModifiers())) {
-                        instance = f.get(null);
+                    if (!Modifier.isStatic(f.getModifiers())) {
+                        continue;
                     }
-                    if (instance != null && instance.getClass().getName().endsWith("StringTranslate")) {
-                        saved += internStringMapsOnObject(instance, pool);
-                    } else if (instance instanceof Map) {
-                        saved += internStringMap((Map<?, ?>) instance, pool);
+                    try {
+                        f.setAccessible(true);
+                        Object instance = f.get(null);
+                        if (instance != null && instance.getClass().getName().endsWith("StringTranslate")) {
+                            saved += internStringMapsOnObject(instance, pool);
+                        } else if (instance instanceof Map) {
+                            saved += internStringMap((Map<?, ?>) instance, pool, clsName + "." + f.getName());
+                        }
+                    } catch (Throwable t) {
+                        LOGGER.debug("Skipping inaccessible static field {}.{}: {}", clsName, f.getName(), t.toString());
                     }
                 }
-            } catch (Throwable ignored) {
+            } catch (ClassNotFoundException e) {
+                LOGGER.debug("Language class not found for deduplication: {}", clsName);
+            } catch (Throwable t) {
+                LOGGER.warn("Failed to inspect class {} for string deduplication", clsName, t);
             }
         }
         pool.clear();
@@ -74,35 +78,38 @@ public final class HeapDeduplicator {
                 f.setAccessible(true);
                 Object val = f.get(target);
                 if (val instanceof Map) {
-                    saved += internStringMap((Map<?, ?>) val, pool);
+                    saved += internStringMap((Map<?, ?>) val, pool, target.getClass().getSimpleName() + "." + f.getName());
                 }
-            } catch (Throwable ignored) {
+            } catch (Throwable t) {
+                LOGGER.debug("Skipping inaccessible field {}.{}: {}", target.getClass().getSimpleName(), f.getName(), t.toString());
             }
         }
         return saved;
     }
 
     @SuppressWarnings({ "rawtypes", "unchecked" })
-    private static int internStringMap(Map map, HashMap<String, String> pool) {
+    private static int internStringMap(Map map, HashMap<String, String> pool, String sourceName) {
         int saved = 0;
         if (map == null || map.isEmpty()) {
             return 0;
         }
-        synchronized (map) {
-            for (Object obj : map.entrySet()) {
-                Map.Entry e = (Map.Entry) obj;
-                Object v = e.getValue();
-                if (v instanceof String) {
-                    String s = (String) v;
-                    String existing = pool.get(s);
-                    if (existing == null) {
-                        pool.put(s, s);
-                    } else if (existing != s) {
-                        try {
-                            e.setValue(existing);
-                            saved++;
-                        } catch (Throwable ignored) {
-                        }
+        for (Object obj : map.entrySet()) {
+            Map.Entry e = (Map.Entry) obj;
+            Object v = e.getValue();
+            if (v instanceof String) {
+                String s = (String) v;
+                String existing = pool.get(s);
+                if (existing == null) {
+                    pool.put(s, s);
+                } else if (existing != s) {
+                    try {
+                        e.setValue(existing);
+                        saved++;
+                    } catch (UnsupportedOperationException uoe) {
+                        LOGGER.debug("Map {} is unmodifiable; stopping deduplication on this map.", sourceName);
+                        break;
+                    } catch (Throwable t) {
+                        LOGGER.debug("Failed to update entry in {}: {}", sourceName, t.toString());
                     }
                 }
             }
