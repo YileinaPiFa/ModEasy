@@ -13,12 +13,15 @@ import net.minecraftforge.event.world.WorldEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.lang.reflect.Field;
+
 public class MemoryGuard {
 
     private static final Logger LOGGER = LogManager.getLogger("EzModOpt-MemGuard");
     private static final long PRE_JOIN_WAIT_TIMEOUT_MS = 15000L;
     private int tickCounter = 0;
     private long lastHighMemLogMs = 0L;
+    private boolean dedupTriggeredOnClientTick = false;
 
     @SubscribeEvent
     public void onRenderTick(TickEvent.RenderTickEvent event) {
@@ -31,6 +34,12 @@ public class MemoryGuard {
     public void onClientTick(TickEvent.ClientTickEvent event) {
         if (event.phase != TickEvent.Phase.END) {
             return;
+        }
+        if (!dedupTriggeredOnClientTick) {
+            dedupTriggeredOnClientTick = true;
+            if (EzModOptConfig.enableHeapStringDedup) {
+                HeapDeduplicator.runOnceOnClientThread();
+            }
         }
         tickCounter++;
         if ((tickCounter % 20) == 0) {
@@ -53,9 +62,12 @@ public class MemoryGuard {
 
     @SubscribeEvent
     public void onWorldLoad(WorldEvent.Load event) {
+        if (!isClientWorld(event)) {
+            return;
+        }
         BackgroundBootstrapManager.WaitResult res = BackgroundBootstrapManager.awaitAllBeforeJoin(PRE_JOIN_WAIT_TIMEOUT_MS);
         if (res != BackgroundBootstrapManager.WaitResult.DONE) {
-            LOGGER.warn("World loaded with background bootstrap state: {}", res);
+            LOGGER.warn("Client world loaded with background bootstrap state: {}", res);
         }
         if (EzModOptConfig.enableHeapStringDedup) {
             HeapDeduplicator.runOnceOnClientThread();
@@ -64,6 +76,9 @@ public class MemoryGuard {
 
     @SubscribeEvent
     public void onWorldUnload(WorldEvent.Unload event) {
+        if (!isClientWorld(event)) {
+            return;
+        }
         OmniOcularTooltipCache.clear();
     }
 
@@ -73,6 +88,43 @@ public class MemoryGuard {
             EzModOptConfig.syncFromConfig(true);
             LOGGER.info("[EzModOpt] Configuration saved via in-game Config GUI.");
         }
+    }
+
+    private static boolean isClientWorld(WorldEvent event) {
+        if (event == null) {
+            return false;
+        }
+        try {
+            Object world = event.getClass().getField("world").get(event);
+            if (world == null) {
+                return false;
+            }
+            Field remoteField = findField(world.getClass(), "field_72995_K");
+            if (remoteField == null) {
+                remoteField = findField(world.getClass(), "isRemote");
+            }
+            if (remoteField != null) {
+                return remoteField.getBoolean(world);
+            }
+            return world.getClass().getName().endsWith("WorldClient");
+        } catch (Throwable t) {
+            LOGGER.debug("Failed to inspect WorldEvent.world remote flag: {}", t.toString());
+            return false;
+        }
+    }
+
+    private static Field findField(Class<?> cls, String name) {
+        Class<?> cur = cls;
+        while (cur != null && cur != Object.class) {
+            try {
+                Field f = cur.getDeclaredField(name);
+                f.setAccessible(true);
+                return f;
+            } catch (NoSuchFieldException ignored) {
+                cur = cur.getSuperclass();
+            }
+        }
+        return null;
     }
 
     private void checkHeapPressure() {
