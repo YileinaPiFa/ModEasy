@@ -1,0 +1,10 @@
+build/
+*.class
+*.jar
+README.md
+build.ps1
+tools/
+.DS_Store
+Thumbs.db
+.idea/
+*.iml

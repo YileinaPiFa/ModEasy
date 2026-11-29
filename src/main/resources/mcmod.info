@@ -1,0 +1,16 @@
+[
+  {
+    "modid": "ezmodopt",
+    "name": "模组轻而易举啊",
+    "description": "面向 GTNH 2.9.x 全体玩家的纯客户端性能优化模组：内存映射磁盘图集缓存、优先进入主界面与后台极速补全、MCEF2 懒加载、YLNPF Studio 3A 开机片头、Bad Apple 启动日志播放器与游戏内 Config 配置界面。",
+    "version": "1.1.0",
+    "mcversion": "1.7.10",
+    "url": "",
+    "updateUrl": "",
+    "authorList": ["YLNPF"],
+    "credits": "GTNH Community, Angelica, UniMixins",
+    "logoFile": "",
+    "screenshots": [],
+    "dependencies": []
+  }
+]
