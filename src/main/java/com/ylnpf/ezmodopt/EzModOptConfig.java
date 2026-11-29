@@ -28,6 +28,8 @@ public final class EzModOptConfig {
 
     public static boolean enableMemoryGuard = true;
     public static boolean enableMcefIdleCheck = true;
+    public static boolean enableHeapStringDedup = true;
+    public static boolean enableTooltipJsCache = true;
     public static int mcefIdleTimeoutSeconds = 120;
     public static int highHeapWarnPercent = 88;
 
@@ -76,7 +78,7 @@ public final class EzModOptConfig {
 
             enableSplashIntroLogo = config.getBoolean(
                 "enableSplashIntroLogo", "splash_ui", true,
-                "启动时展示 YLNPF Studio 白底开机片头并淡出（支持 config/ezmodopt_logo.png 自定义）。"
+                "默认开启：启动时依次淡入淡出展示自定义LOGO、模组信息页与健康游戏忠告（可关闭，支持 config/ezmodopt_logo.png 自定义）。"
             );
             enableMainMenuBootToast = config.getBoolean(
                 "enableMainMenuBootToast", "splash_ui", true,
@@ -104,6 +106,14 @@ public final class EzModOptConfig {
             enableMcefIdleCheck = config.getBoolean(
                 "enableMcefIdleCheck", "mem_guard", true,
                 "独立开关：定期检测 MCEF2 活跃浏览器数并记录闲置状态（CEF 不支持同进程重启，仅做状态检测）。"
+            );
+            enableHeapStringDedup = config.getBoolean(
+                "enableHeapStringDedup", "mem_guard", true,
+                "加载完成后后台对重复语言字符串进行去重驻留，压低老年代常驻堆水位。"
+            );
+            enableTooltipJsCache = config.getBoolean(
+                "enableTooltipJsCache", "mem_guard", true,
+                "对 OmniOcular 的 Nashorn JS 提示计算做 120ms 短周期缓存，降低年轻代 GC 分配频率。"
             );
             mcefIdleTimeoutSeconds = config.getInt(
                 "mcefIdleTimeoutSeconds", "mem_guard", 120, 30, 3600,

@@ -21,6 +21,7 @@
 可用客户端命令（`/ezopt` 或 `/ct`）：
 
 - `/ezopt status` 查看帧率、内存和 MCEF2 状态
+- `/ezopt gc` 查看 JVM GC 统计与启动参数建议
 - `/ezopt boot` 查看进主页耗时和图集缓存命中
 - `/ezopt mcef check` 检测 MCEF2 激活与闲置状态
 - `/ezopt clearcache` 下次启动重建图集缓存

@@ -57,6 +57,14 @@ public class MemoryGuard {
         if (res != BackgroundBootstrapManager.WaitResult.DONE) {
             LOGGER.warn("World loaded with background bootstrap state: {}", res);
         }
+        if (EzModOptConfig.enableHeapStringDedup) {
+            HeapDeduplicator.runOnceAsync();
+        }
+    }
+
+    @SubscribeEvent
+    public void onWorldUnload(WorldEvent.Unload event) {
+        OmniOcularTooltipCache.clear();
     }
 
     @SubscribeEvent

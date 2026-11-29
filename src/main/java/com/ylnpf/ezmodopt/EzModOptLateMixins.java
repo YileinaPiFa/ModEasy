@@ -30,7 +30,8 @@ public class EzModOptLateMixins implements ILateMixinLoader {
 
         if (containsAny(loadedMods, "OmniOcularUnofficial", "OmniOcular")) {
             mixins.add("MixinOmniOcularClientProxy");
-            LOGGER.info("[EzModOpt] OmniOcular detected -> enabling async startup mixin.");
+            mixins.add("MixinOmniOcularJSEngine");
+            LOGGER.info("[EzModOpt] OmniOcular detected -> enabling async startup & JS cache mixins.");
         }
 
         if (containsAny(loadedMods, "MCEF", "WebDisplay", "WebDisplays")) {
