@@ -3,6 +3,7 @@ package com.ylnpf.ezmodopt.boot;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -14,13 +15,33 @@ public final class BackgroundBootstrapManager {
 
     private static final Logger LOGGER = LogManager.getLogger("EzModOpt-Bootstrap");
 
+    public enum WaitResult {
+        DONE,
+        DONE_WITH_ERRORS,
+        TIMED_OUT
+    }
+
+    private static final class TrackedTask {
+        final String name;
+        final boolean critical;
+        final CompletableFuture<Void> future;
+
+        TrackedTask(String name, boolean critical, CompletableFuture<Void> future) {
+            this.name = name;
+            this.critical = critical;
+            this.future = future;
+        }
+    }
+
     private static volatile long processBootTimeMs = System.currentTimeMillis();
     private static volatile long mainMenuReachedMs = 0L;
     private static final AtomicBoolean mainMenuReached = new AtomicBoolean(false);
     private static final AtomicInteger pendingCount = new AtomicInteger(0);
+    private static final AtomicInteger failedCount = new AtomicInteger(0);
 
     private static final List<Thread> activeWorkerThreads = new CopyOnWriteArrayList<>();
-    private static final List<CompletableFuture<Void>> trackedFutures = new CopyOnWriteArrayList<>();
+    private static final List<TrackedTask> trackedTasks = new CopyOnWriteArrayList<>();
+    private static final List<String> failedTaskNames = new CopyOnWriteArrayList<>();
 
     private BackgroundBootstrapManager() {}
 
@@ -29,9 +50,13 @@ public final class BackgroundBootstrapManager {
     }
 
     public static CompletableFuture<Void> submitTask(String name, Runnable task) {
+        return submitTask(name, false, task);
+    }
+
+    public static CompletableFuture<Void> submitTask(String name, boolean critical, Runnable task) {
         pendingCount.incrementAndGet();
         CompletableFuture<Void> future = new CompletableFuture<>();
-        trackedFutures.add(future);
+        trackedTasks.add(new TrackedTask(name, critical, future));
 
         Thread worker = new Thread(() -> {
             long start = System.currentTimeMillis();
@@ -39,14 +64,16 @@ public final class BackgroundBootstrapManager {
                 task.run();
                 future.complete(null);
             } catch (Throwable t) {
-                LOGGER.warn("Deferred background task '{}' encountered an error", name, t);
-                future.complete(null);
+                failedCount.incrementAndGet();
+                failedTaskNames.add(name);
+                LOGGER.error("Deferred background task '{}' failed", name, t);
+                future.completeExceptionally(t);
             } finally {
                 activeWorkerThreads.remove(Thread.currentThread());
                 int left = pendingCount.decrementAndGet();
                 LOGGER.info(
-                    "Deferred task '{}' finished in {} ms (remaining: {}).",
-                    name, (System.currentTimeMillis() - start), left
+                    "Deferred task '{}' finished in {} ms (remaining: {}, failed: {}).",
+                    name, (System.currentTimeMillis() - start), left, failedCount.get()
                 );
             }
         }, "EzModOpt-Bg-" + name);
@@ -61,28 +88,44 @@ public final class BackgroundBootstrapManager {
     public static CompletableFuture<Void> submitChainedTask(
         String name, CompletableFuture<Void> dependency, Runnable task
     ) {
-        if (dependency == null || dependency.isDone()) {
-            return submitTask(name, task);
+        return submitChainedTask(name, false, dependency, task);
+    }
+
+    public static CompletableFuture<Void> submitChainedTask(
+        String name, boolean critical, CompletableFuture<Void> dependency, Runnable task
+    ) {
+        if (dependency == null || (dependency.isDone() && !dependency.isCompletedExceptionally())) {
+            return submitTask(name, critical, task);
         }
         pendingCount.incrementAndGet();
         CompletableFuture<Void> future = new CompletableFuture<>();
-        trackedFutures.add(future);
+        trackedTasks.add(new TrackedTask(name, critical, future));
 
         dependency.whenComplete((ignored, err) -> {
+            if (err != null) {
+                failedCount.incrementAndGet();
+                failedTaskNames.add(name);
+                pendingCount.decrementAndGet();
+                LOGGER.error("Skipped chained task '{}' because prerequisite failed", name, err);
+                future.completeExceptionally(err);
+                return;
+            }
             Thread worker = new Thread(() -> {
                 long start = System.currentTimeMillis();
                 try {
                     task.run();
                     future.complete(null);
                 } catch (Throwable t) {
-                    LOGGER.warn("Deferred chained task '{}' encountered an error", name, t);
-                    future.complete(null);
+                    failedCount.incrementAndGet();
+                    failedTaskNames.add(name);
+                    LOGGER.error("Deferred chained task '{}' failed", name, t);
+                    future.completeExceptionally(t);
                 } finally {
                     activeWorkerThreads.remove(Thread.currentThread());
                     int left = pendingCount.decrementAndGet();
                     LOGGER.info(
-                        "Deferred task '{}' finished in {} ms (remaining: {}).",
-                        name, (System.currentTimeMillis() - start), left
+                        "Deferred task '{}' finished in {} ms (remaining: {}, failed: {}).",
+                        name, (System.currentTimeMillis() - start), left, failedCount.get()
                     );
                 }
             }, "EzModOpt-Bg-" + name);
@@ -118,9 +161,9 @@ public final class BackgroundBootstrapManager {
         );
     }
 
-    public static void awaitAllBeforeJoin(long timeoutMs) {
+    public static WaitResult awaitAllBeforeJoin(long timeoutMs) {
         if (isAllDone()) {
-            return;
+            return hasFailures() ? WaitResult.DONE_WITH_ERRORS : WaitResult.DONE;
         }
         long start = System.currentTimeMillis();
         for (Thread t : activeWorkerThreads) {
@@ -131,20 +174,57 @@ public final class BackgroundBootstrapManager {
                 }
             }
         }
-        try {
-            CompletableFuture<?>[] arr = trackedFutures.toArray(new CompletableFuture<?>[0]);
-            CompletableFuture.allOf(arr).get(timeoutMs, TimeUnit.MILLISECONDS);
-            long waited = System.currentTimeMillis() - start;
-            if (waited > 10L) {
-                LOGGER.info("Pre-join safety barrier finished waiting in {} ms.", waited);
+
+        List<CompletableFuture<Void>> pending = new ArrayList<>();
+        for (TrackedTask tt : trackedTasks) {
+            if (!tt.future.isDone()) {
+                pending.add(tt.future.handle((v, ex) -> null));
             }
-        } catch (Throwable t) {
-            LOGGER.warn("Pre-join safety barrier timed out after {} ms (continuing safely).", timeoutMs);
         }
+
+        if (!pending.isEmpty()) {
+            try {
+                CompletableFuture.allOf(pending.toArray(new CompletableFuture<?>[0])).get(timeoutMs, TimeUnit.MILLISECONDS);
+                long waited = System.currentTimeMillis() - start;
+                if (waited > 10L) {
+                    LOGGER.info("Pre-join safety barrier finished waiting in {} ms.", waited);
+                }
+            } catch (Throwable t) {
+                List<String> stillRunning = new ArrayList<>();
+                for (TrackedTask tt : trackedTasks) {
+                    if (!tt.future.isDone()) {
+                        stillRunning.add(tt.name + (tt.critical ? "[critical]" : ""));
+                    }
+                }
+                LOGGER.warn(
+                    "Pre-join safety barrier timed out after {} ms; still running: {}",
+                    timeoutMs, stillRunning
+                );
+                return WaitResult.TIMED_OUT;
+            }
+        }
+
+        if (hasFailures()) {
+            LOGGER.warn("Background bootstrap completed with {} failed task(s): {}", failedCount.get(), failedTaskNames);
+            return WaitResult.DONE_WITH_ERRORS;
+        }
+        return WaitResult.DONE;
     }
 
     public static boolean isAllDone() {
         return pendingCount.get() <= 0;
+    }
+
+    public static boolean hasFailures() {
+        return failedCount.get() > 0;
+    }
+
+    public static int getFailedCount() {
+        return failedCount.get();
+    }
+
+    public static List<String> getFailedTaskNames() {
+        return new ArrayList<>(failedTaskNames);
     }
 
     public static int getPendingCount() {

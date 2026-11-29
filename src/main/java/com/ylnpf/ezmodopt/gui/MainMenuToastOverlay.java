@@ -35,7 +35,6 @@ public class MainMenuToastOverlay {
         if (!firstMenuTriggered) {
             firstMenuTriggered = true;
             toastStartNs = now;
-
             BackgroundBootstrapManager.onMainMenuReached();
         }
 
@@ -45,6 +44,7 @@ public class MainMenuToastOverlay {
         }
 
         boolean done = BackgroundBootstrapManager.isAllDone();
+        boolean hasFailures = BackgroundBootstrapManager.hasFailures();
         if (done && allDoneNs == 0L) {
             allDoneNs = now;
         }
@@ -64,10 +64,10 @@ public class MainMenuToastOverlay {
             }
         }
 
-        renderToastCard(gui, done, clamp01(alpha));
+        renderToastCard(gui, done, hasFailures, clamp01(alpha));
     }
 
-    private void renderToastCard(GuiScreen gui, boolean allDone, float alpha) {
+    private void renderToastCard(GuiScreen gui, boolean allDone, boolean hasFailures, float alpha) {
         if (alpha <= 0.02f) {
             return;
         }
@@ -80,9 +80,14 @@ public class MainMenuToastOverlay {
 
             String line1 = EzModOptMod.NAME;
             String line2 = String.format("\u8fdb\u5165\u4e3b\u9875\u8017\u65f6: %.1f \u79d2", BackgroundBootstrapManager.getMainMenuElapsedSeconds());
-            String line3 = allDone
-                ? "\u540e\u53f0\u8865\u5168\u5b8c\u6210"
-                : "\u540e\u53f0\u8865\u5168\u4e2d...";
+            String line3;
+            if (!allDone) {
+                line3 = "\u540e\u53f0\u8865\u5168\u4e2d...";
+            } else if (hasFailures) {
+                line3 = "\u540e\u53f0\u8865\u5168\u5f02\u5e38 (" + BackgroundBootstrapManager.getFailedCount() + " \u9879\u5931\u8d25)";
+            } else {
+                line3 = "\u540e\u53f0\u8865\u5168\u5b8c\u6210";
+            }
 
             int w1 = fr.func_78256_a(line1);
             int w2 = fr.func_78256_a(line2);
@@ -113,10 +118,12 @@ public class MainMenuToastOverlay {
             GL11.glColor4f(0.08f, 0.09f, 0.12f, 0.84f * alpha);
             drawQuad(x0, y0, x1, y1);
 
-            if (allDone) {
-                GL11.glColor4f(0.25f, 0.85f, 0.48f, 0.95f * alpha);
-            } else {
+            if (!allDone) {
                 GL11.glColor4f(0.95f, 0.72f, 0.22f, 0.95f * alpha);
+            } else if (hasFailures) {
+                GL11.glColor4f(0.92f, 0.30f, 0.30f, 0.95f * alpha);
+            } else {
+                GL11.glColor4f(0.25f, 0.85f, 0.48f, 0.95f * alpha);
             }
             drawQuad(x0, y0, x0 + 3, y1);
 
@@ -125,7 +132,8 @@ public class MainMenuToastOverlay {
             int textAlpha = Math.max(8, (int) (alpha * 255.0f)) << 24;
             int titleColor = textAlpha | 0xFFFFFF;
             int timeColor = textAlpha | 0xD8E4F0;
-            int statusColor = textAlpha | (allDone ? 0x55FF88 : 0xFFCC44);
+            int statusRgb = !allDone ? 0xFFCC44 : (hasFailures ? 0xFF6666 : 0x55FF88);
+            int statusColor = textAlpha | statusRgb;
 
             fr.func_78261_a(line1, x0 + 10, y0 + 6, titleColor);
             fr.func_78261_a(line2, x0 + 10, y0 + 18, timeColor);

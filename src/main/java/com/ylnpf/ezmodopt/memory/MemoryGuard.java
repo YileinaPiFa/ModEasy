@@ -16,6 +16,7 @@ import org.apache.logging.log4j.Logger;
 public class MemoryGuard {
 
     private static final Logger LOGGER = LogManager.getLogger("EzModOpt-MemGuard");
+    private static final long PRE_JOIN_WAIT_TIMEOUT_MS = 15000L;
     private int tickCounter = 0;
     private long lastHighMemLogMs = 0L;
 
@@ -32,23 +33,30 @@ public class MemoryGuard {
             return;
         }
         tickCounter++;
-        if ((tickCounter % 20) == 0 && EzModOptConfig.enableMemoryGuard) {
-            if (EzModOptConfig.enableMcefIdleSleep) {
+        if ((tickCounter % 20) == 0) {
+            if (EzModOptConfig.enableMcefIdleCheck) {
                 McefLazyController.tickIdleCheck(EzModOptConfig.mcefIdleTimeoutSeconds);
             }
-            checkHeapPressure();
+            if (EzModOptConfig.enableMemoryGuard) {
+                checkHeapPressure();
+            }
         }
     }
 
     @SubscribeEvent
     public void onClientConnectedToServer(FMLNetworkEvent.ClientConnectedToServerEvent event) {
-
-        BackgroundBootstrapManager.awaitAllBeforeJoin(6000L);
+        BackgroundBootstrapManager.WaitResult res = BackgroundBootstrapManager.awaitAllBeforeJoin(PRE_JOIN_WAIT_TIMEOUT_MS);
+        if (res != BackgroundBootstrapManager.WaitResult.DONE) {
+            LOGGER.warn("Client joined server with background bootstrap state: {}", res);
+        }
     }
 
     @SubscribeEvent
     public void onWorldLoad(WorldEvent.Load event) {
-        BackgroundBootstrapManager.awaitAllBeforeJoin(6000L);
+        BackgroundBootstrapManager.WaitResult res = BackgroundBootstrapManager.awaitAllBeforeJoin(PRE_JOIN_WAIT_TIMEOUT_MS);
+        if (res != BackgroundBootstrapManager.WaitResult.DONE) {
+            LOGGER.warn("World loaded with background bootstrap state: {}", res);
+        }
     }
 
     @SubscribeEvent
@@ -70,12 +78,9 @@ public class MemoryGuard {
             if (now - lastHighMemLogMs > 60_000L) {
                 lastHighMemLogMs = now;
                 LOGGER.warn(
-                    "High Java heap usage detected: {}% ({} MB / {} MB). Trimming idle MCEF buffers if unused.",
+                    "High Java heap usage detected: {}% ({} MB / {} MB).",
                     pct, used / (1024L * 1024L), max / (1024L * 1024L)
                 );
-                if (EzModOptConfig.enableMcefIdleSleep) {
-                    McefLazyController.trimIdleBuffers();
-                }
             }
         }
     }

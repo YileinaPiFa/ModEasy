@@ -1,19 +1,15 @@
 package com.ylnpf.ezmodopt.boot;
 
-import org.apache.logging.log4j.LogManager;
-import org.apache.logging.log4j.Logger;
-
 import java.util.concurrent.CompletableFuture;
 
 public final class OmniOcularAsyncBridge {
 
-    private static final Logger LOGGER = LogManager.getLogger("EzModOpt-OmniOcular");
     private static volatile CompletableFuture<Void> initFuture;
 
     private OmniOcularAsyncBridge() {}
 
     public static synchronized void submitInitTask(Runnable task) {
-        initFuture = BackgroundBootstrapManager.submitTask("OmniOcularInit", () -> {
+        initFuture = BackgroundBootstrapManager.submitTask("OmniOcularInit", false, () -> {
             long start = System.currentTimeMillis();
             try {
                 task.run();
@@ -24,7 +20,7 @@ public final class OmniOcularAsyncBridge {
     }
 
     public static synchronized void submitPostInitTask(Runnable task) {
-        BackgroundBootstrapManager.submitChainedTask("OmniOcularPostInit", initFuture, () -> {
+        BackgroundBootstrapManager.submitChainedTask("OmniOcularPostInit", false, initFuture, () -> {
             long start = System.currentTimeMillis();
             try {
                 task.run();

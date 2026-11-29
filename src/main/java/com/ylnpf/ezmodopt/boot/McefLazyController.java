@@ -59,21 +59,20 @@ public final class McefLazyController {
             return;
         }
         if (active == 0 && lastBrowserActiveTimeMs > 0L && (now - lastBrowserActiveTimeMs) >= timeoutSeconds * 1000L) {
-            trimIdleBuffers();
+            checkIdleStatus();
             lastBrowserActiveTimeMs = now;
         }
     }
 
-    public static String trimIdleBuffers() {
+    public static String checkIdleStatus() {
         int active = getActiveBrowserCount();
         if (active < 0) {
-            return "MCEF2 not loaded or not active.";
+            return "MCEF2 \u672a\u52a0\u8f7d\u6216\u5c1a\u672a\u542f\u52a8\u3002";
         }
         if (active > 0) {
-            return "MCEF2 currently has " + active + " active browser(s); skipped sleep.";
+            return "MCEF2 \u5f53\u524d\u6709 " + active + " \u4e2a\u6d3b\u8dc3\u6d4f\u89c8\u5668\u3002";
         }
-
-        LOGGER.info("MCEF2 has 0 active browsers; releasing idle references.");
-        return "MCEF2 idle state confirmed (0 active browsers).";
+        LOGGER.info("MCEF2 idle check: 0 active browsers (CefApp kept alive as CEF cannot re-initialize in-process).");
+        return "MCEF2 \u5f53\u524d\u5904\u4e8e\u95f2\u7f6e\u72b6\u6001 (0 \u4e2a\u6d3b\u8dc3\u6d4f\u89c8\u5668\uff1bCEF \u4e0d\u652f\u6301\u540c\u8fdb\u7a0b\u91cd\u542f\uff0c\u4ec5\u505a\u72b6\u6001\u68c0\u6d4b)\u3002";
     }
 }

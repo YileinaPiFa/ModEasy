@@ -29,7 +29,7 @@ public class EzModOptMod {
 
     public static final String MODID = "ezmodopt";
     public static final String NAME = "\u6a21\u7ec4\u8f7b\u800c\u6613\u4e3e\u554a";
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.1.1";
     public static final Logger LOGGER = LogManager.getLogger("EzModOpt");
 
     private static File gameDir;

@@ -22,7 +22,7 @@
 
 - `/ezopt status` 查看帧率、内存和 MCEF2 状态
 - `/ezopt boot` 查看进主页耗时和图集缓存命中
-- `/ezopt mcef sleep` 清理闲置的 MCEF2 状态
+- `/ezopt mcef check` 检测 MCEF2 激活与闲置状态
 - `/ezopt clearcache` 下次启动重建图集缓存
 - `/ezopt reload` 重载配置
 
